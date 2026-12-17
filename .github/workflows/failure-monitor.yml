@@ -29,13 +29,17 @@ jobs:
           mv failed-logs-truncated.txt failed-logs.txt
 
       - name: Generate AI failure diagnosis when configured
-        if: ${{ secrets.OPENAI_API_KEY != '' && vars.AI_MODEL != '' }}
+        continue-on-error: true
         env:
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           AI_MODEL: ${{ vars.AI_MODEL }}
           RUN_ID: ${{ github.event.workflow_run.id }}
           RUN_URL: ${{ github.event.workflow_run.html_url }}
         run: |
+          if [ -z "$OPENAI_API_KEY" ] || [ -z "$AI_MODEL" ]; then
+            echo "AI triage skipped: OPENAI_API_KEY secret or AI_MODEL variable is missing."
+            exit 0
+          fi
           export LOGS="$(cat failed-logs.txt)"
           jq -n --arg model "$AI_MODEL" --arg run_url "$RUN_URL" --arg logs "$LOGS" '{
             model: $model,
