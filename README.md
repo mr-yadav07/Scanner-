@@ -29,6 +29,10 @@ Open the repository in Android Studio (JDK 17, Android SDK 35) and build the `ap
 
 The CI pipeline runs Android unit tests, assembles a debug APK, runs the Python backend tests, and checks backend syntax. The editor includes live online compiler logs, stage-based progress, elapsed time and cancellation; offline builds show Termux completion status and read the build log when shared-storage access permits.
 
+## Background CI failure monitor
+
+The `ESP Forge Failure Monitor` workflow listens for failed `ESP Forge CI` runs, collects the failed-job logs and opens a GitHub issue. To enable AI diagnosis, add repository secret `OPENAI_API_KEY` and repository variable `AI_MODEL` with a model available to your API account. Without these settings, the monitor still opens an issue with the log excerpt. This first PoC reports and diagnoses failures only; it does not modify source code, create fix branches or merge changes. Automated patch generation will be added only after the failure-reporting and ESP32 CI path is validated.
+
 ## Online compilation setup
 
 The Android client requires a deployed build API; no online compiler endpoint is preconfigured in the APK.
