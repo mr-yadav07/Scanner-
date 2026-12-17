@@ -4,15 +4,19 @@ ESP Forge is an Android-first Arduino / embedded development environment, replac
 
 ## Current project features
 
+### Active development scope — Phase 1
+
+The board selector and build API currently expose only **ESP32 Dev Module** and **ESP32-S3 Dev Module**. CH32, STM32, ESP8266 and Arduino board presets are intentionally out of the active workflow for this phase. Arduino Uno/Nano will be brought back in Phase 2 after ESP32 compilation, flashing and CI are stable.
+
 - Multi-file C/C++ sketch editor with local project persistence.
 - Project ZIP import/export.
-- Board and FQBN selection presets for Arduino Uno/Nano, ESP32, ESP32-S3, ESP8266, STM32 Blue Pill F1, and WCH CH32V003.
+- Active board and FQBN selection for ESP32 and ESP32-S3.
 - Online compile client that downloads firmware archives from an Arduino CLI build API.
 - App-managed local compile using a bundled Android-native PRoot launcher and a private Debian ARM64 runtime; no separate terminal app is required.
 - Search the official Arduino Library Manager catalogue and install library ZIPs locally; import/export/remove ZIP archives.
 - Online server-side Arduino Library Manager dependency resolution for recognized `#include` dependencies.
 - USB serial monitor and command sending.
-- Direct ROM/bootloader flashing implemented in the app for ESP8266, ESP32 / ESP32-S3, and ATmega328P Uno/Nano (STK500v1), with verification paths in code.
+- Direct ESP32 / ESP32-S3 ROM bootloader flashing with verification paths in code.
 - Freshly compiled firmware is loaded directly into the Upload screen, avoiding a manual ZIP re-import before USB flashing.
 
 ## Build the APK
@@ -42,7 +46,7 @@ A hosted service needs sufficient memory and storage for the selected board pack
 
 Local compilation runs from inside ESP Forge. On first use, the app downloads a Debian ARM64 runtime and verifies its SHA-256 checksum from the project's GitHub Release, installs the official Arduino CLI and the selected vendor board core, then keeps toolchains and per-project build caches in app-private storage. Later builds reuse unchanged source files, downloaded cores, libraries and compiler objects. The compiler worker setting is an upper limit; available Android RAM and CPU count cap the actual parallelism.
 
-The app-managed local compiler targets ARM64 phones and currently supports Arduino Uno/Nano, ESP8266, ESP32/ESP32-S3 and STM32 Blue Pill F103C8, subject to the current vendor index publishing ARM64 Linux tools. WCH CH32V003 remains Remote Arduino CLI only because its published compiler package does not currently offer an ARM64 Linux host build. Online compilation remains available for all configured board presets.
+The active Phase 1 local compiler target is ESP32 / ESP32-S3 on ARM64 phones. Arduino Uno/Nano is reserved for Phase 2. CH32, STM32 and ESP8266 are not part of the active board workflow. The online compiler accepts only ESP32 and ESP32-S3 presets.
 
 The compiler processes run in the app's private Linux ARM64 runtime through a small Android/Bionic PRoot executable. This removes the Termux app and its external command service; it is not a direct Bionic port of every upstream GCC/Arduino tool. First-time setup can download substantial board toolchains, especially ESP32. Keep enough free storage and use a reliable connection for first-time setup.
 
@@ -52,9 +56,9 @@ Local library ZIPs imported from the Libraries tab are kept in app-private stora
 
 ## Upload scope
 
-- ESP8266 / ESP32 / ESP32-S3: serial ROM bootloader path is implemented.
-- Arduino Uno / Nano: ATmega328P STK500v1 uploader accepts Intel HEX, checks the signature, writes pages and reads them back.
-- STM32 and CH32: compile presets are included, but native Android USB flashing is not implemented yet. STM32 upload can require BOOT0/RESET sequencing and STM32 ROM bootloader support; CH32 commonly uses WCH-Link / OpenOCD. Do not use an ESP or AVR upload method for these boards.
+- Phase 1: ESP32 / ESP32-S3 serial ROM bootloader path is implemented.
+- Phase 2: Arduino Uno / Nano (ATmega328P STK500v1) will be re-enabled and validated separately.
+- CH32, STM32 and ESP8266 are outside the current active board scope.
 - Upload over USB OTG depends on the phone, cable, USB-to-UART adapter, voltage levels, boot mode and the particular board. No physical board test can be inferred from a successful CI build.
 
 ## Third-party notices
@@ -63,9 +67,6 @@ The ESP serial ROM bootloader implementation is adapted from [janisxyz/esp-flash
 
 Board core indexes are maintained by their upstream projects:
 - [Espressif Arduino-ESP32](https://espressif.github.io/arduino-esp32/package_esp32_index.json)
-- [ESP8266 Arduino core](https://arduino.esp8266.com/stable/package_esp8266com_index.json)
-- [STM32duino](https://github.com/stm32duino/BoardManagerFiles/raw/main/package_stmicroelectronics_index.json)
-- [WCH Arduino Core for CH32](https://github.com/openwch/board_manager_files/raw/main/package_ch32v_index.json)
 
 
 ## Official Arduino online compiler limitation
