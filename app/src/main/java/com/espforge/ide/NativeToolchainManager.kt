@@ -46,11 +46,11 @@ internal class NativeToolchainManager(context: Context) {
     }
 
     fun supportsLocalBoard(boardId: String): Boolean =
-        boardId in setOf("arduino_uno", "arduino_nano", "esp8266", "esp32", "esp32_s3", "stm32_bluepill")
+        boardId in setOf("esp32", "esp32_s3")
 
     fun prepareBoard(boardId: String, core: String, fqbn: String, onLine: (String) -> Unit = {}) {
         require(supportsLocalBoard(boardId)) {
-            "The official WCH package currently has no Linux ARM64 compiler. Use Remote Arduino CLI for CH32V003."
+            "The current local toolchain phase supports ESP32 and ESP32-S3 only."
         }
         ensureNativeRuntime()
         ensureWorkspace()
@@ -358,8 +358,6 @@ internal class NativeToolchainManager(context: Context) {
             board_manager:
               additional_urls:
                 - $ESP32_INDEX
-                - $ESP8266_INDEX
-                - $STM32_INDEX
             directories:
               data: /root/.arduino15
               downloads: /root/.arduino15/staging
@@ -680,8 +678,5 @@ private class AndroidHttpProxy : java.io.Closeable {
             "https://github.com/mr-yadav07/Scanner-/releases/download/forge-runtime-v1"
         private const val ROOTFS_MANIFEST_URL = "$ROOTFS_RELEASE_BASE/runtime-manifest.json"
         private const val ESP32_INDEX = "https://espressif.github.io/arduino-esp32/package_esp32_index.json"
-        private const val ESP8266_INDEX = "https://arduino.esp8266.com/stable/package_esp8266com_index.json"
-        private const val STM32_INDEX =
-            "https://github.com/stm32duino/BoardManagerFiles/raw/main/package_stmicroelectronics_index.json"
-    }
+     }
 }
