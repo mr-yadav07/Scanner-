@@ -54,6 +54,7 @@ jobs:
       - run: pip install -r backend/requirements.txt pytest
       - run: pytest backend/tests -q
       - run: python -m compileall -q backend/app
+      - run: python -m py_compile .github/scripts/ai_autofix.py
 
   board-smoke-tests:
     name: Board compile · ${{ matrix.name }}
