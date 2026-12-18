@@ -31,7 +31,9 @@ def collect_sources(root: Path) -> str:
         if not base.exists():
             continue
         for path in sorted(base.rglob("*")):
-            if not path.is_file() or path.suffix not in ALLOWED_SUFFIXES:
+            if path.is_symlink() or not path.is_file() or path.suffix not in ALLOWED_SUFFIXES:
+                continue
+            if not path.resolve().is_relative_to(root.resolve()):
                 continue
             rel = path.relative_to(root).as_posix()
             try:
@@ -156,6 +158,10 @@ def main() -> int:
         patch = re.sub(r"^\`\`\`(?:diff)?\s*", "", patch)
         patch = re.sub(r"\s*\`\`\`$", "", patch)
     validate_patch(patch)
+    for rel in re.findall(r"^\+\+\+ b/(.+)$", patch, flags=re.MULTILINE):
+        target = args.repo / rel
+        if target.is_symlink() or not target.is_file() or not target.resolve().is_relative_to(args.repo.resolve()):
+            raise ValueError(f"Refusing to patch a missing, symlinked or external file: {rel}")
     args.patch_out.write_text(patch + "\n", encoding="utf-8")
     return 0
 
