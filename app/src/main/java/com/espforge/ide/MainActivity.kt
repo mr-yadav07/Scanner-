@@ -65,13 +65,8 @@ private data class ArduinoLibraryEntry(
 )
 internal data class FlashPermissionResult(val device: UsbDevice, val granted: Boolean)
 private val boards = listOf(
-    BoardOption("arduino_uno", "Arduino Uno", "arduino:avr:uno", "arduino:avr"),
-    BoardOption("arduino_nano", "Arduino Nano", "arduino:avr:nano", "arduino:avr"),
     BoardOption("esp32", "ESP32 Dev Module", "esp32:esp32:esp32", "esp32:esp32"),
-    BoardOption("esp32_s3", "ESP32-S3 Dev Module", "esp32:esp32:esp32s3", "esp32:esp32"),
-    BoardOption("esp8266", "ESP8266 NodeMCU", "esp8266:esp8266:nodemcuv2", "esp8266:esp8266"),
-    BoardOption("stm32_bluepill", "STM32 Blue Pill (F1)", "STMicroelectronics:stm32:GenF1", "STMicroelectronics:stm32"),
-    BoardOption("ch32v003", "WCH CH32V003F4P6", "WCH:ch32v:CH32V00x_EVT", "WCH:ch32v")
+    BoardOption("esp32_s3", "ESP32-S3 Dev Module", "esp32:esp32:esp32s3", "esp32:esp32")
 )
 
 class MainActivity : ComponentActivity() {
@@ -825,13 +820,13 @@ private fun ForgeHome(activity: MainActivity, themeMode: String, onThemeChange: 
                     }
                     Text(firmwareLabel)
                     OutlinedTextField(flashAddress, { flashAddress = it }, label = { Text("Raw .bin flash address (hex)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    Text("Automatic multi-image offsets for standard Arduino ESP32 ZIPs: bootloader 0x1000, partitions 0x8000, boot_app0 0xE000 and app 0x10000. ESP8266 uses 0x0.")
+                    Text("ESP32 firmware images use the standard offsets: bootloader 0x1000, partitions 0x8000, boot_app0 0xE000 and app 0x10000.")
                     firmwareImages.forEach { image ->
                         Text("${image.name} → 0x${image.address.toString(16)} · ${image.size} bytes", style = MaterialTheme.typography.bodySmall)
                     }
                     if (flashProgress > 0f && flashProgress < 100f) LinearProgressIndicator(progress = { flashProgress / 100f }, modifier = Modifier.fillMaxWidth())
                     Button(
-                        enabled = !busy && selectedUsb != null && firmwareImages.isNotEmpty() && board.id in listOf("arduino_uno", "arduino_nano", "esp8266", "esp32", "esp32_s3"),
+                        enabled = !busy && selectedUsb != null && firmwareImages.isNotEmpty() && board.id in listOf("esp32", "esp32_s3"),
                         onClick = {
                             val dev = selectedUsb
                             if (dev == null) output = "Connect the board through a USB OTG adapter first."
@@ -840,7 +835,7 @@ private fun ForgeHome(activity: MainActivity, themeMode: String, onThemeChange: 
                         },
                         modifier = Modifier.fillMaxWidth()
                     ) { Text(if (busy) "Flashing…" else "Flash + verify") }
-                    Text("Direct USB flashing is implemented for ESP8266/ESP32 variants and ATmega328P Uno/Nano. STM32 and CH32 compile targets are included; their native upload protocols still need implementation.")
+                    Text("Current development phase: ESP32 and ESP32-S3 compile and USB flashing. Arduino Uno/Nano support will be re-enabled in the next phase.")
                     LaunchedEffect(activity.flashPermissionResult) {
                         val result = activity.flashPermissionResult
                         if (result != null) {
@@ -950,7 +945,7 @@ private fun ForgeHome(activity: MainActivity, themeMode: String, onThemeChange: 
                             }
                         },
                         modifier = Modifier.fillMaxWidth()
-                    ) { Text(if (activity.nativeToolchain.supportsLocalBoard(board.id)) "Prepare local toolchain" else "CH32V003 · Remote build only") }
+                    ) { Text(if (activity.nativeToolchain.supportsLocalBoard(board.id)) "Prepare local toolchain" else "Local toolchain unavailable") }
                     Text("First setup downloads the toolchain once. Subsequent builds reuse the installed core, compiler packages, library folder and persistent per-project build cache. Avoid deleting Build/.build-cache if you want incremental builds.")
                 }
             }

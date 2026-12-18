@@ -1,0 +1,214 @@
+name: ESP Forge AI Auto Repair
+
+on:
+  workflow_run:
+    workflows: ["ESP Forge CI"]
+    types: [completed]
+
+permissions:
+  actions: write
+  contents: write
+  pull-requests: write
+  issues: write
+
+jobs:
+  repair-ci-failure:
+    if: ${{ github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.event != 'workflow_dispatch' && github.event.workflow_run.head_repository.full_name == github.repository }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      # The repair helper is checked out from the default branch, not from the
+      # potentially untrusted commit whose CI failed.
+      - name: Checkout trusted automation code
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          path: trusted
+          persist-credentials: false
+
+      - name: Checkout failed source revision
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          path: workspace
+          persist-credentials: false
+
+      - name: Collect original failure logs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          gh run view "$RUN_ID" --repo "$REPOSITORY" --log-failed > "$RUNNER_TEMP/failed-logs.txt" || true
+          if [ ! -s "$RUNNER_TEMP/failed-logs.txt" ]; then
+            printf 'GitHub Actions reported a failure but no job log was returned.\n' > "$RUNNER_TEMP/failed-logs.txt"
+          fi
+          tail -c 30000 "$RUNNER_TEMP/failed-logs.txt" > "$RUNNER_TEMP/failed-logs-truncated.txt"
+          mv "$RUNNER_TEMP/failed-logs-truncated.txt" "$RUNNER_TEMP/failed-logs.txt"
+
+      - name: Prepare isolated repair branch
+        id: prepare
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          FAILED_SHA: ${{ github.event.workflow_run.head_sha }}
+          HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
+          PR_NUMBER: ${{ github.event.workflow_run.pull_requests[0].number }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+        run: |
+          set -euo pipefail
+          BASE_BRANCH="$HEAD_BRANCH"
+          if [ "$HEAD_BRANCH" = "main" ] || [ "$HEAD_BRANCH" = "master" ]; then
+            BASE_BRANCH="$HEAD_BRANCH"
+          elif [ -n "$PR_NUMBER" ]; then
+            PR_META="$(gh pr view "$PR_NUMBER" --repo "$REPOSITORY" --json state,headRefName,headRepository,baseRefName)"
+            PR_STATE="$(jq -r '.state' <<< "$PR_META")"
+            PR_HEAD_REPO="$(jq -r '.headRepository.nameWithOwner // empty' <<< "$PR_META")"
+            if [ "$PR_STATE" != "OPEN" ] || [ "$PR_HEAD_REPO" != "$REPOSITORY" ]; then
+              echo "The originating PR is closed or its head is not in this repository. Skipping privileged repair."
+              echo "skip=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            BASE_BRANCH="$(jq -r '.headRefName' <<< "$PR_META")"
+          fi
+          REPAIR_BRANCH="ai/autofix/$RUN_ID"
+          git -C workspace checkout -b "$REPAIR_BRANCH" "$FAILED_SHA"
+          git -C workspace config user.name "ESP Forge AI Repair"
+          git -C workspace config user.email "actions@users.noreply.github.com"
+          git -C workspace remote set-url origin "https://x-access-token:$GH_TOKEN@github.com/$REPOSITORY.git"
+          {
+            echo "branch=$REPAIR_BRANCH"
+            echo "base=$BASE_BRANCH"
+            echo "skip=false"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Diagnose, patch and validate (maximum two attempts)
+        if: ${{ steps.prepare.outputs.skip != 'true' }}
+        id: repair
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          AI_MODEL: ${{ vars.AI_MODEL }}
+          REPOSITORY: ${{ github.repository }}
+          REPAIR_BRANCH: ${{ steps.prepare.outputs.branch }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          RUN_URL: ${{ github.event.workflow_run.html_url }}
+        run: |
+          set -euo pipefail
+          LOG_FILE="$RUNNER_TEMP/repair-logs.txt"
+          PATCH_FILE="$RUNNER_TEMP/repair.patch"
+          DIAGNOSIS_FILE="$RUNNER_TEMP/diagnosis.txt"
+          cp "$RUNNER_TEMP/failed-logs.txt" "$LOG_FILE"
+          SUCCESS=false
+          REPAIR_COMMIT=""
+          VALIDATION_RUN=""
+          for ATTEMPT in 1 2; do
+            echo "AI repair attempt $ATTEMPT/2"
+            set +e
+            python trusted/.github/scripts/ai_autofix.py \
+              --repo workspace \
+              --logs "$LOG_FILE" \
+              --patch-out "$PATCH_FILE" \
+              --diagnosis-out "$DIAGNOSIS_FILE" \
+              --attempt "$ATTEMPT"
+            HELPER_STATUS=$?
+            set -e
+            if [ "$HELPER_STATUS" -ne 0 ] || [ ! -s "$PATCH_FILE" ]; then
+              echo "No safe source patch was produced. Helper status: $HELPER_STATUS"
+              break
+            fi
+            if ! git -C workspace apply --check "$PATCH_FILE"; then
+              echo "The generated patch does not apply cleanly to the failed revision."
+              break
+            fi
+            if ! git -C workspace apply "$PATCH_FILE"; then
+              echo "The generated patch could not be applied."
+              break
+            fi
+            if ! git -C workspace diff --check; then
+              echo "The generated patch contains whitespace errors."
+              break
+            fi
+            git -C workspace add -- app/src/main app/src/test backend/app backend/tests
+            if git -C workspace diff --cached --quiet; then
+              echo "The proposed patch made no changes."
+              break
+            fi
+            git -C workspace commit -m "AI repair: address CI failure $RUN_ID (attempt $ATTEMPT)"
+            REPAIR_COMMIT="$(git -C workspace rev-parse HEAD)"
+            git -C workspace push --set-upstream origin "$REPAIR_BRANCH"
+
+            gh workflow run ci.yml --repo "$REPOSITORY" --ref "$REPAIR_BRANCH"
+            VALIDATION_RUN=""
+            for WAIT in $(seq 1 60); do
+              VALIDATION_RUN="$(gh run list --repo "$REPOSITORY" --workflow ci.yml --branch "$REPAIR_BRANCH" --event workflow_dispatch --limit 10 --json databaseId,headSha --jq ".[] | select(.headSha == \"$REPAIR_COMMIT\") | .databaseId" | head -n 1)"
+              if [ -n "$VALIDATION_RUN" ]; then
+                STATUS="$(gh run view "$VALIDATION_RUN" --repo "$REPOSITORY" --json status,conclusion --jq '.status + "|" + (.conclusion // "")')"
+                if [[ "$STATUS" == completed\|success ]]; then
+                  SUCCESS=true
+                  break
+                elif [[ "$STATUS" == completed\|* ]]; then
+                  break
+                fi
+              fi
+              sleep 15
+            done
+            if [ "$SUCCESS" = true ]; then
+              break
+            fi
+            if [ -n "$VALIDATION_RUN" ]; then
+              gh run view "$VALIDATION_RUN" --repo "$REPOSITORY" --log-failed > "$LOG_FILE" || true
+              if [ ! -s "$LOG_FILE" ]; then
+                echo "Validation workflow failed or timed out without returning logs." > "$LOG_FILE"
+              fi
+              tail -c 30000 "$LOG_FILE" > "$RUNNER_TEMP/validation-logs.txt"
+              mv "$RUNNER_TEMP/validation-logs.txt" "$LOG_FILE"
+            else
+              echo "Could not locate or finish the validation workflow run within 15 minutes." > "$LOG_FILE"
+            fi
+          done
+          echo "success=$SUCCESS" >> "$GITHUB_OUTPUT"
+          echo "commit=$REPAIR_COMMIT" >> "$GITHUB_OUTPUT"
+          echo "validation_run=$VALIDATION_RUN" >> "$GITHUB_OUTPUT"
+          if [ -f "$DIAGNOSIS_FILE" ]; then
+            cp "$DIAGNOSIS_FILE" "$RUNNER_TEMP/repair-diagnosis.txt"
+          fi
+          if [ -f "$LOG_FILE" ]; then
+            cp "$LOG_FILE" "$RUNNER_TEMP/repair-final-logs.txt"
+          fi
+
+      - name: Open repair pull request or report
+        if: ${{ steps.prepare.outputs.skip != 'true' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          REPAIR_BRANCH: ${{ steps.prepare.outputs.branch }}
+          BASE_BRANCH: ${{ steps.prepare.outputs.base }}
+          PR_NUMBER: ${{ github.event.workflow_run.pull_requests[0].number }}
+          SUCCESS: ${{ steps.repair.outputs.success }}
+          REPAIR_COMMIT: ${{ steps.repair.outputs.commit }}
+          VALIDATION_RUN: ${{ steps.repair.outputs.validation_run }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          RUN_URL: ${{ github.event.workflow_run.html_url }}
+        run: |
+          set -euo pipefail
+          DIAGNOSIS="No safe automatic repair was produced."
+          [ ! -f "$RUNNER_TEMP/repair-diagnosis.txt" ] || DIAGNOSIS="$(cat "$RUNNER_TEMP/repair-diagnosis.txt")"
+          if [ -n "$REPAIR_COMMIT" ]; then
+            if [ "$SUCCESS" = "true" ]; then
+              RESULT="The generated repair passed the complete ESP Forge CI workflow."
+            else
+              RESULT="A repair commit was generated, but validation did not pass. Treat this as an unverified draft."
+            fi
+            BODY="$(printf '%s\n\n- Original failure: %s\n- Repair commit: %s\n- Validation run: %s\n- Validation passed: %s\n\n## Diagnosis\n%s\n\n%s\n\nNo automatic merge was performed.' "$RESULT" "$RUN_URL" "$REPAIR_COMMIT" "${VALIDATION_RUN:-not-started}" "$SUCCESS" "$DIAGNOSIS" "Please review the patch and CI logs before merging.")"
+            if [ "$SUCCESS" = "true" ]; then
+              gh pr create --repo "$REPOSITORY" --base "$BASE_BRANCH" --head "$REPAIR_BRANCH" --title "AI repair: CI failure $RUN_ID" --body "$BODY"
+            else
+              gh pr create --repo "$REPOSITORY" --base "$BASE_BRANCH" --head "$REPAIR_BRANCH" --draft --title "Unverified AI repair: CI failure $RUN_ID" --body "$BODY"
+            fi
+          else
+            LOG_EXCERPT=""
+            [ ! -f "$RUNNER_TEMP/repair-final-logs.txt" ] || LOG_EXCERPT="$(tail -c 12000 "$RUNNER_TEMP/repair-final-logs.txt")"
+            gh issue create --repo "$REPOSITORY" --title "[AI Repair Needed] CI run $RUN_ID" --body "$(printf 'Original failure: %s\n\n## Diagnosis\n%s\n\n## Logs\n~~~text\n%s\n~~~\n\nNo source changes were applied.' "$RUN_URL" "$DIAGNOSIS" "$LOG_EXCERPT")"
+          fi

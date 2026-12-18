@@ -6,14 +6,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from app.main import CompileRequest, CORE_BY_BOARD, DEFAULT_BOARD_OPTIONS, FQBN_BY_BOARD, app, auto_library_names
 
 
-def test_supported_board_presets_have_core_and_fqbn():
+def test_supported_board_presets_are_esp32_family_only():
+    assert set(CORE_BY_BOARD) == {"esp32", "esp32_s3"}
     assert set(CORE_BY_BOARD) == set(FQBN_BY_BOARD)
-    assert FQBN_BY_BOARD["esp32_s3"].endswith(":esp32s3")
-    assert FQBN_BY_BOARD["arduino_uno"] == "arduino:avr:uno"
-    assert CORE_BY_BOARD["ch32v003"] == "WCH:ch32v"
-    assert FQBN_BY_BOARD["ch32v003"] == "WCH:ch32v:CH32V00x_EVT"
-    assert DEFAULT_BOARD_OPTIONS["stm32_bluepill"] == ["pnum=BLUEPILL_F103C8"]
-    assert DEFAULT_BOARD_OPTIONS["ch32v003"] == ["pnum=CH32V003F4"]
+    assert CORE_BY_BOARD == {"esp32": "esp32:esp32", "esp32_s3": "esp32:esp32"}
+    assert FQBN_BY_BOARD["esp32"] == "esp32:esp32:esp32"
+    assert FQBN_BY_BOARD["esp32_s3"] == "esp32:esp32:esp32s3"
+    assert DEFAULT_BOARD_OPTIONS == {}
 
 
 def test_project_rejects_path_traversal():

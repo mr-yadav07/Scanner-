@@ -42,34 +42,18 @@ MAX_BUILD_SECONDS = 900
 
 ADDITIONAL_URLS = [
     "https://espressif.github.io/arduino-esp32/package_esp32_index.json",
-    "https://arduino.esp8266.com/stable/package_esp8266com_index.json",
-    "https://github.com/stm32duino/BoardManagerFiles/raw/main/package_stmicroelectronics_index.json",
-    "https://github.com/openwch/board_manager_files/raw/main/package_ch32v_index.json",
 ]
 CORE_BY_BOARD = {
-    "arduino_uno": "arduino:avr",
-    "arduino_nano": "arduino:avr",
     "esp32": "esp32:esp32",
     "esp32_s3": "esp32:esp32",
-    "esp8266": "esp8266:esp8266",
-    "stm32_bluepill": "STMicroelectronics:stm32",
-    "ch32v003": "WCH:ch32v",
 }
 FQBN_BY_BOARD = {
-    "arduino_uno": "arduino:avr:uno",
-    "arduino_nano": "arduino:avr:nano",
     "esp32": "esp32:esp32:esp32",
     "esp32_s3": "esp32:esp32:esp32s3",
-    "esp8266": "esp8266:esp8266:nodemcuv2",
-    "stm32_bluepill": "STMicroelectronics:stm32:GenF1",
-    "ch32v003": "WCH:ch32v:CH32V00x_EVT",
 }
-DEFAULT_BOARD_OPTIONS = {
-    "stm32_bluepill": ["pnum=BLUEPILL_F103C8"],
-    "ch32v003": ["pnum=CH32V003F4"],
-}
+DEFAULT_BOARD_OPTIONS = {}
 CORE_HEADERS = {
-    "Arduino.h", "WiFi.h", "ESP8266WiFi.h", "EEPROM.h", "SPI.h", "Wire.h",
+    "Arduino.h", "WiFi.h", "EEPROM.h", "SPI.h", "Wire.h",
     "Preferences.h", "HardwareSerial.h", "stdint.h", "stdbool.h", "math.h",
     "string", "vector", "algorithm", "array", "functional", "memory"
 }
@@ -333,16 +317,11 @@ def boards():
         "boards": [
             {"id": key, "label": label, "fqbn": FQBN_BY_BOARD[key], "core": CORE_BY_BOARD[key]}
             for key, label in [
-                ("arduino_uno", "Arduino Uno"),
-                ("arduino_nano", "Arduino Nano"),
                 ("esp32", "ESP32 Dev Module"),
                 ("esp32_s3", "ESP32-S3 Dev Module"),
-                ("esp8266", "ESP8266 NodeMCU"),
-                ("stm32_bluepill", "STM32 Blue Pill (F1)"),
-                ("ch32v003", "WCH CH32V003"),
             ]
         ],
-        "note": "Choose the exact board FQBN for your hardware. CH32 and STM32 variants differ by MCU and board definition."
+        "note": "ESP Forge is currently in its ESP32 / ESP32-S3 development phase. Arduino Uno/Nano support is planned for the next phase."
     }
 
 
