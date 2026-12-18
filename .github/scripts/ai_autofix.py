@@ -61,19 +61,22 @@ def validate_patch(patch: str) -> None:
         raise ValueError("AI returned an empty or oversized patch.")
     if "diff --git " not in patch or "\n@@ " not in patch:
         raise ValueError("AI output is not a unified git diff.")
-    if any(token in patch for token in ("GIT binary patch", "Binary files ", "new file mode ", "deleted file mode ", "rename from ", "rename to ")):
+    if any(token in patch for token in ("GIT binary patch", "Binary files ", "new file mode ", "deleted file mode ", "old mode ", "new mode ", "rename from ", "rename to ")):
         raise ValueError("New, deleted, renamed or binary files are not allowed.")
-    paths = re.findall(r"^\+\+\+ b/(.+)$", patch, flags=re.MULTILINE)
-    if not paths or len(paths) > MAX_PATCH_FILES:
-        raise ValueError("Patch touches no allowed files or exceeds the file limit.")
-    for name in paths:
-        if name.startswith("/") or ".." in Path(name).parts:
-            raise ValueError(f"Unsafe patch path: {name}")
-        if not name.startswith(ALLOWED_PREFIXES) or Path(name).suffix not in ALLOWED_SUFFIXES:
-            raise ValueError(f"Patch path is outside the source allowlist: {name}")
-    deleted = re.findall(r"^--- a/(.+)$", patch, flags=re.MULTILINE)
-    if any(name == "/dev/null" for name in deleted):
-        raise ValueError("Creating new files is not permitted in an automatic repair.")
+    pairs = re.findall(r"^diff --git a/(.+) b/(.+)$", patch, flags=re.MULTILINE)
+    old_paths = re.findall(r"^--- a/(.+)$", patch, flags=re.MULTILINE)
+    new_paths = re.findall(r"^\+\+\+ b/(.+)$", patch, flags=re.MULTILINE)
+    if not pairs or len(pairs) > MAX_PATCH_FILES or len(old_paths) != len(pairs) or len(new_paths) != len(pairs):
+        raise ValueError("Patch touches no allowed files, adds/removes files, or exceeds the file limit.")
+    for (old_name, new_name), old_marker, new_marker in zip(pairs, old_paths, new_paths):
+        if old_name != new_name or old_name != old_marker or new_name != new_marker:
+            raise ValueError("Renames and mismatched patch paths are not allowed.")
+        if old_name.startswith("/") or ".." in Path(old_name).parts:
+            raise ValueError(f"Unsafe patch path: {old_name}")
+        if not old_name.startswith(ALLOWED_PREFIXES) or Path(old_name).suffix not in ALLOWED_SUFFIXES:
+            raise ValueError(f"Patch path is outside the source allowlist: {old_name}")
+    if "/dev/null" in patch:
+        raise ValueError("Creating or deleting files is not permitted in an automatic repair.")
 
 
 def main() -> int:
