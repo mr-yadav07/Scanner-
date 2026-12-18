@@ -85,6 +85,7 @@ jobs:
       - name: Diagnose, patch and validate (maximum two attempts)
         if: ${{ steps.prepare.outputs.skip != 'true' }}
         id: repair
+        continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
