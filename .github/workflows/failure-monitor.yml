@@ -117,9 +117,18 @@ jobs:
               echo "No safe source patch was produced. Helper status: $HELPER_STATUS"
               break
             fi
-            git -C workspace apply --check "$PATCH_FILE"
-            git -C workspace apply "$PATCH_FILE"
-            git -C workspace diff --check
+            if ! git -C workspace apply --check "$PATCH_FILE"; then
+              echo "The generated patch does not apply cleanly to the failed revision."
+              break
+            fi
+            if ! git -C workspace apply "$PATCH_FILE"; then
+              echo "The generated patch could not be applied."
+              break
+            fi
+            if ! git -C workspace diff --check; then
+              echo "The generated patch contains whitespace errors."
+              break
+            fi
             git -C workspace add -- app/src/main app/src/test backend/app backend/tests
             if git -C workspace diff --cached --quiet; then
               echo "The proposed patch made no changes."
