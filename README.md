@@ -29,10 +29,20 @@ Open the repository in Android Studio (JDK 17, Android SDK 35) and build the `ap
 
 The CI pipeline runs Android unit tests, assembles a debug APK, runs the Python backend tests, and checks backend syntax. The editor includes live online compiler logs, stage-based progress, elapsed time and cancellation; offline builds show Termux completion status and read the build log when shared-storage access permits.
 
-## Background CI failure monitor
+## Background CI failure monitor and automatic repair
 
-The `ESP Forge Failure Monitor` workflow listens for failed `ESP Forge CI` runs, collects the failed-job logs and opens a GitHub issue. To enable AI diagnosis, add repository secret `OPENAI_API_KEY` and repository variable `AI_MODEL` with a model available to your API account. Without these settings, the monitor still opens an issue with the log excerpt. This first PoC reports and diagnoses failures only; it does not modify source code, create fix branches or merge changes. Automated patch generation will be added only after the failure-reporting and ESP32 CI path is validated.
+The `ESP Forge AI Auto Repair` workflow listens for failed `ESP Forge CI` runs from this repository. It collects failed-job logs, asks the configured model for a minimal source patch, validates the patch against a strict Kotlin/Python source allowlist, applies it on a new `ai/autofix/<run-id>` branch, and dispatches the complete CI workflow against that exact commit.
 
+- Maximum two AI repair attempts per failed CI run.
+- A patch must pass `git apply --check` and `git diff --check` before it can be committed.
+- Each repair commit is validated by the full Android, backend and ESP32/ESP32-S3 CI workflow.
+- A successful repair opens a normal pull request; an unverified repair opens a draft PR. If no safe patch can be made, an issue is opened with the diagnosis and logs.
+- The workflow only accepts failures from this repository (not fork PRs), checks out the repair helper from the default branch, and never exposes the API key to the failed source checkout.
+- Automatic merge is deliberately disabled. Human review is required before any repair reaches the target branch.
+
+**Required GitHub configuration:** add repository secret `OPENAI_API_KEY` and repository variable `AI_MODEL` containing a model ID enabled for that API key. If either is missing, the workflow will report the failure but cannot generate or validate a repair.
+
+The workflow must first be merged into the repository's default branch before GitHub can invoke it for `workflow_run` events.
 ## Online compilation setup
 
 The Android client requires a deployed build API; no online compiler endpoint is preconfigured in the APK.
